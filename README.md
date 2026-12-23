@@ -6,7 +6,9 @@ The scenes included today are **samples**. They are other authors’ licensed ca
 
 ## View the built site
 
-The built site is committed in `dist/`. It does not need GitHub Pages.
+The published site is at https://agiatdonguri.github.io/gauss-splatting-demo/
+
+The built site is also committed in `dist/`. To serve that folder locally:
 
 ```bash
 python3 -m http.server --directory dist 4173
