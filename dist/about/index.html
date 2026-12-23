@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>About · Splat Gallery</title>
+    <link rel="stylesheet" href="../css/site.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap top-inner">
+        <a class="brand" href="../index.html">Splat Gallery<span>Sample scenes</span></a>
+        <nav aria-label="Primary">
+          <a href="../index.html">Scenes</a>
+          <a href="./index.html" aria-current="page">About</a>
+          <a href="../credits/index.html">Credits</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="wrap prose">
+      <p class="kicker">About</p>
+      <h1>What you are looking at</h1>
+      <p>
+        A Gaussian splat stores a place as many small, soft ellipsoids.
+        Each one has a position, a size, an orientation, a color, and an opacity.
+        The viewer draws those ellipsoids from the current camera.
+        There is no triangle surface to click, and the file is not a video.
+      </p>
+
+      <h2>Splat and mesh</h2>
+      <p>
+        A mesh is a surface of triangles. It is easy to light, edit, and collide with, and it looks flat or faceted unless it is very dense.
+        A splat is a view-dependent cloud. It can look photographic from the captured viewpoints, including thin leaves and soft edges, and it has no solid surface of its own.
+        This gallery keeps the splat as the picture. Collision, when present, is a separate coarse volume used only for walking.
+      </p>
+
+      <h2>SOG and streamed loading</h2>
+      <p>
+        SOG, Spatially Ordered Gaussians, packs a splat into quantized attributes stored as lossless WebP images plus a small metadata file.
+        A bundled <code>.sog</code> is one download. Knock Community Hall ships that way.
+      </p>
+      <p>
+        Streamed SOG splits a larger scene into chunks and writes <code>lod-meta.json</code>.
+        The viewer fetches the chunks for the part of the scene you are looking at.
+        Sunnyvale Heritage Park Museum ships as streamed SOG so no single published file sits above 50 MiB.
+        The original 55 MiB bundled SOG is not in the published site.
+      </p>
+
+      <h2>Walk mode and the collision toggle</h2>
+      <p>
+        A splat does not stop the camera. Walk mode needs a collision asset: voxel files (<code>.voxel.json</code> plus <code>.voxel.bin</code>) or a <code>.glb</code> mesh.
+        When that asset loads and the scene is large enough, the viewer offers Walk.
+        On a desktop, click to look and use WASD to move. On a phone, use the on-screen controls.
+      </p>
+      <p>
+        The collision is a coarse shell for standing and stopping. It is not the picture.
+        In the viewer settings, Show Collision, or the V key, draws that shell over the splat.
+        The overlay needs WebGPU. The splat itself still draws with WebGPU, or with WebGL2 when WebGPU is unavailable.
+      </p>
+
+      <h2>Samples, and replacing them</h2>
+      <p>
+        The scenes on the home page are samples. They are marked on each card and on each scene page, with the folder path and the files to replace.
+        The same steps are in the repository README.
+        A later capture can be a <code>.sog</code> or a <code>.ply</code>. Keep published files under 50 MiB when you can, and under 100 MiB in every case.
+        Do not put a float PLY master in the published site, and do not serve scene files through Git LFS.
+      </p>
+      <p>
+        The PlayCanvas apartment sample was left out. Its engine sidecar still says CC BY 4.0, and the SuperSplat page linked from that sidecar currently lists the scene as CC BY-NC 4.0.
+        This gallery only ships scenes with a clear redistribution license.
+      </p>
+    </main>
+
+    <footer class="footer">
+      <div class="wrap">
+        <a href="../credits/index.html">Credits and licenses</a>
+      </div>
+    </footer>
+  </body>
+</html>

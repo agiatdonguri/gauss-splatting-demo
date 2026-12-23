@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sunnyvale Heritage Park Museum · Sample scene</title>
+    <link rel="stylesheet" href="../../css/site.css" />
+  </head>
+  <body class="scene">
+    <header class="scene-bar">
+      <div class="scene-title">
+        <strong>Sunnyvale Heritage Park Museum</strong>
+        <span>Sample scene · Damjan Cvetkov Dimitrov · CC BY 4.0 · streamed splat, not a video</span>
+      </div>
+      <nav aria-label="Scene">
+        <a href="../../index.html">All scenes</a>
+        &nbsp;·&nbsp;
+        <a href="../../about/index.html">About</a>
+        &nbsp;·&nbsp;
+        <a href="../../credits/index.html">Credits</a>
+      </nav>
+    </header>
+
+    <div class="viewer-shell">
+      <iframe
+        title="Sunnyvale Heritage Park Museum viewer"
+        src="../../viewer/index.html?content=../scenes/sunnyvale/lod-meta.json&amp;settings=../scenes/sunnyvale/settings.json&amp;poster=../scenes/sunnyvale/poster.webp&amp;collision=../scenes/sunnyvale/collision.glb&amp;lang=en&amp;noanim"
+        allow="fullscreen; xr-spatial-tracking"
+      ></iframe>
+    </div>
+
+    <section class="scene-notes" id="replacement">
+      <p class="badge">Sample scene</p>
+      <h2>Replace this sample with your own capture</h2>
+      <p>
+        This page shows a licensed sample, not a scene by Taiga Nishida.
+        Folder: <code>scenes/sunnyvale/</code> in the repository
+        (<code>dist/scenes/sunnyvale/</code> in the built site).
+      </p>
+      <ul>
+        <li>Scene file: replace <code>lod-meta.json</code> and the chunk files beside it. A single <code>.sog</code> or <code>.ply</code> also works if you change the viewer <code>content</code> URL in this page to that file.</li>
+        <li>Poster: replace <code>poster.webp</code>.</li>
+        <li>Collision: replace <code>collision.glb</code>. Walk mode needs this mesh, or voxel files named in the viewer <code>collision</code> URL.</li>
+        <li>License: replace <code>LICENSE.txt</code> with the license for your capture.</li>
+      </ul>
+      <p>
+        Then run <code>npm run build</code> and serve <code>dist/</code>.
+        The same steps are in the README.
+        If collision loads, use Walk in the viewer. Show Collision, or V, draws the coarse shell.
+      </p>
+      <p>
+        Author: Damjan Cvetkov Dimitrov (zeitgeistarchivescans).
+        Source: <a href="https://superspl.at/scene/d5d397aa">superspl.at/scene/d5d397aa</a>.
+        License: <a href="./LICENSE.txt">CC BY 4.0</a>.
+      </p>
+    </section>
+  </body>
+</html>

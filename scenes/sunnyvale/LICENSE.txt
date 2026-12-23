@@ -1,0 +1,26 @@
+Sunnyvale Heritage Park Museum
+Sample scene. This is not a capture by Taiga Nishida.
+
+Title: Sunnyvale Heritage Park Museum
+Author: Damjan Cvetkov Dimitrov (https://superspl.at/user?id=zeitgeistarchivescans)
+Source: https://superspl.at/scene/d5d397aa
+License: CC Attribution (Creative Commons Attribution)
+License URL: http://creativecommons.org/licenses/by/4.0/
+Requirements: Author must be credited. Commercial use is allowed.
+
+The bundled SOG carried this license text. The PlayCanvas first-person example
+credits the same author, source, and CC BY 4.0 license:
+https://github.com/playcanvas/engine/blob/main/examples/src/examples/gaussian-splatting/first-person/example.mjs
+
+Changes made for this gallery:
+- Converted the 55 MiB bundled SOG into streamed SOG (lod-meta.json and chunk files)
+  so each published file stays under 50 MiB.
+- Copied collision.glb from the PlayCanvas example data.
+- Included poster.webp as the card image.
+
+Replacement:
+This folder is scenes/sunnyvale/ in the repository, and dist/scenes/sunnyvale/ in the built site.
+To swap in your own capture, replace lod-meta.json and its chunks (or point index.html at a .sog or .ply),
+poster.webp, collision.glb, and this LICENSE.txt.
+Keep each published file under 50 MiB when you can, and under 100 MiB in every case.
+Do not publish a float PLY master.
