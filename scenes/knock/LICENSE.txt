@@ -3,22 +3,19 @@ Sample scene. This is not a capture by Taiga Nishida.
 
 Author: scbenoit (https://superspl.at/user?id=scbenoit)
 Source: https://superspl.at/scene/0ff2e6dc
-Also published in the PlayCanvas engine examples:
-https://github.com/playcanvas/engine/blob/main/examples/assets/splats/knock-community-hall.txt
-
 License: Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 Requirements: Author must be credited. Commercial use is allowed.
 
-Changes made for this gallery:
-- Copied the PlayCanvas SOG without recompressing the splat.
-- Rendered poster.webp from the splat.
-- Generated collision.voxel.json and collision.voxel.bin from the splat with splat-transform, for walk mode.
+Changes made for this demo:
+- Decoded the published SOG sample into scenes/knock/scene.splat.
+- Rotated the scene 180 degrees about Z so +Y is up.
+- Kept base color and opacity. Higher-order spherical harmonics were dropped.
+- Kept 500,000 of the 1,935,100 Gaussians, the largest opaque ones.
 
 Replacement:
-This folder is scenes/knock/ in the repository, and dist/scenes/knock/ in the built site.
-To swap in your own capture, replace scene.sog, poster.webp, the collision files, and this LICENSE.txt.
-A .ply can replace scene.sog if you also update the content URL in index.html.
-Keep the published splat under 50 MiB when you can, and under 100 MiB in every case.
-Do not publish a float PLY master.
+To swap in your own capture, replace scenes/knock/scene.splat and this LICENSE.txt.
+If the filename changes, edit SCENE_URL at the top of viewer.js.
+The viewer can also open a binary little-endian Gaussian PLY when SCENE_URL points at that file.
+Keep a published splat under 100 MiB.

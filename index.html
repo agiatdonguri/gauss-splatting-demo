@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gaussian splatting demo</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #111; color: #ddd; font: 14px/1.4 sans-serif; }
+      canvas { display: block; width: 100%; height: 100%; }
+      #hud {
+        position: fixed; left: 12px; top: 12px; max-width: 36rem;
+        padding: 8px 10px; background: rgba(0,0,0,0.55); border-radius: 6px;
+      }
+      #hud strong { display: block; margin-bottom: 4px; }
+      #status { color: #bbb; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud">
+      <strong>Knock Community Hall</strong>
+      Sample scene by scbenoit, CC BY 4.0. Drag to orbit, scroll to zoom.
+      <div id="status">Loading splat…</div>
+    </div>
+    <script src="./viewer.js"></script>
+  </body>
+</html>
