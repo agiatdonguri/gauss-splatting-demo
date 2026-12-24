@@ -20,7 +20,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The MIT license above covers the gallery site code in this repository.
-It does not cover the sample splat scenes, their posters, or their collision
-files. Those remain under the licenses in each scene folder and in CREDITS.md.
-The vendored SuperSplat Viewer remains under its own MIT license.
+The MIT license above covers the viewer code in this repository.
+It does not cover the sample splat scene. That remains under the license in
+scenes/knock/LICENSE.txt and in CREDITS.md.

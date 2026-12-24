@@ -24,24 +24,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Setup Node
-        if: ${{ hashFiles('dist/index.html') == '' }}
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-
-      - name: Build site if needed
+      - name: Assemble static site
         run: |
-          if [ ! -f dist/index.html ]; then
-            npm ci
-            npm run build
-          fi
-          test -f dist/index.html
-          test -d dist/scenes/knock
-          test -d dist/scenes/sunnyvale
-          test -f dist/about/index.html
-          test -f dist/credits/index.html
+          mkdir -p _site
+          cp index.html viewer.js CREDITS.md LICENSE _site/
+          cp -r scenes _site/
+          test -f _site/index.html
+          test -f _site/viewer.js
+          test -f _site/scenes/knock/scene.splat
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -49,7 +39,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
-          path: dist
+          path: _site
 
       - name: Deploy to GitHub Pages
         id: deployment
