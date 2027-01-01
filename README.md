@@ -22,34 +22,35 @@ Drag to orbit. Scroll to zoom.
 
 ## Architecture
 
-`index.html` is the page. `viewer.js` is the whole renderer. The comments name the steps:
+`index.html` is the page. `viewer.js` is the renderer. `raster-worker.js` blends tiles when the browser is on a software rasterizer. The comments name the steps:
 
 1. Load the splat file into typed arrays for position, scale, rotation, and color.
 2. Place an orbit camera around the scene bounds.
-3. Pack those attributes into WebGL2 textures. The vertex shader builds a 3D covariance from scale and rotation, moves that covariance into camera space, and projects it with the Jacobian of the perspective camera. A small blur is added so a splat stays at least about one pixel wide. Each Gaussian becomes a screen-space quad covering its 3-sigma ellipse.
-4. Sort the Gaussians from back to front on the CPU with a 16-bit counting sort, then upload that order as a texture.
-5. Draw one instanced quad per Gaussian. The fragment shader evaluates the 2D Gaussian and alpha-blends it.
+3. Project each 3D Gaussian to a screen ellipse. The math is the same on both draw paths: world covariance from scale and rotation, camera-space covariance, then the Jacobian of the perspective camera. A small blur keeps a splat at least about one pixel wide.
+4. Sort the Gaussians by depth with a 16-bit counting sort.
+5. Alpha-blend the 2D Gaussians.
+
+A hardware WebGL2 GPU keeps the original instanced draw. The vertex shader projects each Gaussian, the order is uploaded as a texture, and the fragment shader evaluates the Gaussian. A software renderer such as SwiftShader or llvmpipe, or a browser with no WebGL2, uses the CPU path. That path sorts front to back, projects on the main thread, and lets up to four workers blend 16×16 tiles.
 
 The viewer redraws only when the camera or the canvas size changes. Color is the base RGB stored with each Gaussian. View-dependent spherical harmonics are not evaluated.
 
 ## Benchmarks
 
-Measured on 1 January 2027 on a Linux VM with no hardware GPU. Chrome 159 used ANGLE and SwiftShader. The canvas was 960×540. The scene is the shipped 500,000-Gaussian `scenes/knock/scene.splat`.
+Measured on 1 January 2027 on a Linux VM with no hardware GPU. Chrome 159. The canvas was 960×540. The scene is the shipped 500,000-Gaussian `scenes/knock/scene.splat`. Each redraw time is the median of five orbit steps, timed until a screenshot showed the new frame.
 
-| Step | Median time |
+The earlier 9.4 s redraw was that same machine with ANGLE and SwiftShader. There was no hardware GPU. A fresh measurement of the previous WebGL viewer on SwiftShader was 10.4 s.
+
+| Viewer and Chrome path | Median redraw |
 | --- | --- |
-| CPU depth and counting sort, 10 orbit sorts | 9.4 ms |
-| Upload of the sorted order texture | 1.5 ms |
-| One full orbit redraw, including present | 9.4 s |
+| Previous WebGL viewer, headed Chrome, llvmpipe | 638 ms |
+| Previous WebGL viewer, headless Chrome, SwiftShader | 10.4 s |
+| Updated viewer, headed Chrome, CPU path | 589 ms |
+| Updated viewer, headless Chrome, SwiftShader, CPU path | 580 ms |
+| Updated viewer, default headless Chrome, CPU path | 582 ms |
 
-The bottleneck on this machine is the instanced draw of 500,000 ellipses. The sort is about 9 ms of that redraw. Draw time scaled with splat count: a screenshot after redraw took 51 ms for 0 instances, 1.1 s for 50,000, and 10.4 s for 500,000. Changing the canvas from 480×270 to 1280×720 left the redraw near 10 s.
+On SwiftShader the updated viewer is the one that became interactive. Headed Chrome on this VM was already under a second with llvmpipe; the CPU path there measured 589 ms against 638 ms. A separate headed run of ten orbit redraws, waiting on the viewer's own draw timer, had a median of 433 ms.
 
-Two candidate changes were measured and left out of the viewer:
-
-- Precomputing world covariance at load: 9.45 s baseline median versus 9.20 s.
-- Drawing point sprites in place of quads: 10.4 s median.
-
-Those timings stayed in the same range as the current draw path, so the viewer code is unchanged. These numbers describe this software renderer. A laptop GPU should finish a redraw faster than 9.4 s.
+These numbers describe this machine. A laptop with a hardware GPU still uses the WebGL2 path, and that path was not timed on a hardware GPU here.
 
 ## Sample scene
 
