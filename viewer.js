@@ -4,22 +4,34 @@
 //   2. Build an orbit camera
 //   3. Project each 3D Gaussian to a 2D ellipse
 //   4. Sort the ellipses by depth
-//   5. Alpha-blend them from back to front
+//   5. Alpha-blend them
 //
 // The math follows the published 3D Gaussian Splatting projection:
 // world covariance from scale and rotation, then EWA projection with the
 // Jacobian of the camera, then a screen-space Gaussian falloff.
+//
+// A hardware WebGL2 GPU keeps the original instanced draw. A software
+// rasterizer such as SwiftShader or llvmpipe uses the CPU tile path in
+// raster-worker.js, which runs the same projection and Gaussian blend.
 
 const SCENE_URL = "./scenes/knock/scene.splat";
 
 const canvas = document.getElementById("view");
 const statusEl = document.getElementById("status");
-const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
 
-if (!gl) {
-  statusEl.textContent = "This demo needs WebGL2.";
-  throw new Error("WebGL2 is required");
+function probeRenderer() {
+  const probe = document.createElement("canvas").getContext("webgl2", { antialias: false, alpha: false });
+  if (!probe) return { gl: false, software: true, name: "none" };
+  const ext = probe.getExtension("WEBGL_debug_renderer_info");
+  const name = ext ? probe.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "";
+  const software = !name || /swiftshader|llvmpipe|softpipe|software/i.test(name);
+  return { gl: true, software, name };
 }
+
+const rendererInfo = probeRenderer();
+const useCpu = rendererInfo.software;
+let gl = null;
+let ctx2d = null;
 
 // ---------------------------------------------------------------------------
 // 1. Load a splat file
@@ -405,32 +417,38 @@ function compile(type, source) {
   return shader;
 }
 
-const program = gl.createProgram();
-gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT));
-gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAG));
-gl.linkProgram(program);
-if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-  throw new Error(gl.getProgramInfoLog(program));
+let program = null;
+let uniforms = null;
+let vao = null;
+
+function setupWebGl() {
+  gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
+  if (!gl) throw new Error("WebGL2 is required");
+  program = gl.createProgram();
+  gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT));
+  gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAG));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(program));
+  }
+  uniforms = {
+    view: gl.getUniformLocation(program, "uView"),
+    focal: gl.getUniformLocation(program, "uFocal"),
+    viewport: gl.getUniformLocation(program, "uViewport"),
+    texWidth: gl.getUniformLocation(program, "uTexWidth"),
+    position: gl.getUniformLocation(program, "uPositionOpacity"),
+    scale: gl.getUniformLocation(program, "uScale"),
+    rotation: gl.getUniformLocation(program, "uRotation"),
+    color: gl.getUniformLocation(program, "uColor"),
+    order: gl.getUniformLocation(program, "uOrder"),
+  };
+  vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.disable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.clearColor(0.07, 0.08, 0.09, 1);
 }
-
-const uniforms = {
-  view: gl.getUniformLocation(program, "uView"),
-  focal: gl.getUniformLocation(program, "uFocal"),
-  viewport: gl.getUniformLocation(program, "uViewport"),
-  texWidth: gl.getUniformLocation(program, "uTexWidth"),
-  position: gl.getUniformLocation(program, "uPositionOpacity"),
-  scale: gl.getUniformLocation(program, "uScale"),
-  rotation: gl.getUniformLocation(program, "uRotation"),
-  color: gl.getUniformLocation(program, "uColor"),
-  order: gl.getUniformLocation(program, "uOrder"),
-};
-
-const vao = gl.createVertexArray();
-gl.bindVertexArray(vao);
-gl.disable(gl.DEPTH_TEST);
-gl.enable(gl.BLEND);
-gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-gl.clearColor(0.07, 0.08, 0.09, 1);
 
 function makeTexture(unit) {
   const tex = gl.createTexture();
@@ -489,10 +507,10 @@ function packScene(splats) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. Sort by depth, back to front
+// 4. Sort by depth
 // ---------------------------------------------------------------------------
 
-function sortByDepth(splats, view, order, depths) {
+function sortByDepth(splats, view, order, depths, frontToBack) {
   const count = splats.count;
   let minD = Infinity;
   let maxD = -Infinity;
@@ -506,12 +524,14 @@ function sortByDepth(splats, view, order, depths) {
     if (depth < minD) minD = depth;
     if (depth > maxD) maxD = depth;
   }
-  // 16-bit counting sort. Larger depth is drawn first.
+  // 16-bit counting sort. WebGL draws back to front. The CPU path draws
+  // front to back so a finished pixel can skip later Gaussians.
   const buckets = new Uint32Array(65536);
   const keys = new Uint16Array(count);
   const range = maxD - minD || 1;
   for (let i = 0; i < count; i++) {
-    const key = 65535 - Math.min(65535, Math.floor(((depths[i] - minD) / range) * 65535));
+    const bin = Math.min(65535, Math.floor(((depths[i] - minD) / range) * 65535));
+    const key = frontToBack ? bin : 65535 - bin;
     keys[i] = key;
     buckets[key]++;
   }
@@ -546,6 +566,220 @@ function resize() {
 }
 
 // ---------------------------------------------------------------------------
+// Software path. Same projection as the vertex shader, then workers blend
+// 16x16 tiles. Used when WebGL2 is missing or the renderer is software.
+// ---------------------------------------------------------------------------
+
+const TILE = 16;
+let cov = null;
+let proj = null;
+let workers = [];
+let cpuImage = null;
+let cpuBusy = false;
+
+function precomputeCovariance(splats) {
+  const out = new Float32Array(splats.count * 6);
+  for (let i = 0; i < splats.count; i++) {
+    const sx = splats.scales[i * 3];
+    const sy = splats.scales[i * 3 + 1];
+    const sz = splats.scales[i * 3 + 2];
+    const qw = splats.rotations[i * 4];
+    const qx = splats.rotations[i * 4 + 1];
+    const qy = splats.rotations[i * 4 + 2];
+    const qz = splats.rotations[i * 4 + 3];
+    const r00 = 1 - 2 * (qy * qy + qz * qz);
+    const r01 = 2 * (qx * qy - qw * qz);
+    const r02 = 2 * (qx * qz + qw * qy);
+    const r10 = 2 * (qx * qy + qw * qz);
+    const r11 = 1 - 2 * (qx * qx + qz * qz);
+    const r12 = 2 * (qy * qz - qw * qx);
+    const r20 = 2 * (qx * qz - qw * qy);
+    const r21 = 2 * (qy * qz + qw * qx);
+    const r22 = 1 - 2 * (qx * qx + qy * qy);
+    const m00 = r00 * sx, m01 = r01 * sy, m02 = r02 * sz;
+    const m10 = r10 * sx, m11 = r11 * sy, m12 = r12 * sz;
+    const m20 = r20 * sx, m21 = r21 * sy, m22 = r22 * sz;
+    out[i * 6] = m00 * m00 + m01 * m01 + m02 * m02;
+    out[i * 6 + 1] = m00 * m10 + m01 * m11 + m02 * m12;
+    out[i * 6 + 2] = m00 * m20 + m01 * m21 + m02 * m22;
+    out[i * 6 + 3] = m10 * m10 + m11 * m11 + m12 * m12;
+    out[i * 6 + 4] = m10 * m20 + m11 * m21 + m12 * m22;
+    out[i * 6 + 5] = m20 * m20 + m21 * m21 + m22 * m22;
+  }
+  return out;
+}
+
+function projectSorted(splats, view, order, fx, fy, width, height) {
+  const w00 = view[0], w01 = view[4], w02 = view[8];
+  const w10 = view[1], w11 = view[5], w12 = view[9];
+  const w20 = view[2], w21 = view[6], w22 = view[10];
+  let visible = 0;
+  for (let n = 0; n < splats.count; n++) {
+    const i = order[n];
+    const px = splats.positions[i * 3];
+    const py = splats.positions[i * 3 + 1];
+    const pz = splats.positions[i * 3 + 2];
+    const camX = view[0] * px + view[4] * py + view[8] * pz + view[12];
+    const camY = view[1] * px + view[5] * py + view[9] * pz + view[13];
+    const camZ = view[2] * px + view[6] * py + view[10] * pz + view[14];
+    if (camZ < 0.2) continue;
+    const c00 = cov[i * 6], c01 = cov[i * 6 + 1], c02 = cov[i * 6 + 2];
+    const c11 = cov[i * 6 + 3], c12 = cov[i * 6 + 4], c22 = cov[i * 6 + 5];
+    const t00 = w00 * c00 + w01 * c01 + w02 * c02;
+    const t01 = w00 * c01 + w01 * c11 + w02 * c12;
+    const t02 = w00 * c02 + w01 * c12 + w02 * c22;
+    const t10 = w10 * c00 + w11 * c01 + w12 * c02;
+    const t11 = w10 * c01 + w11 * c11 + w12 * c12;
+    const t12 = w10 * c02 + w11 * c12 + w12 * c22;
+    const t20 = w20 * c00 + w21 * c01 + w22 * c02;
+    const t21 = w20 * c01 + w21 * c11 + w22 * c12;
+    const t22 = w20 * c02 + w21 * c12 + w22 * c22;
+    const v00 = t00 * w00 + t01 * w01 + t02 * w02;
+    const v01 = t00 * w10 + t01 * w11 + t02 * w12;
+    const v02 = t00 * w20 + t01 * w21 + t02 * w22;
+    const v11 = t10 * w10 + t11 * w11 + t12 * w12;
+    const v12 = t10 * w20 + t11 * w21 + t12 * w22;
+    const v22 = t20 * w20 + t21 * w21 + t22 * w22;
+    const z = camZ;
+    const z2 = z * z;
+    const j00 = fx / z;
+    const j02 = -(fx * camX) / z2;
+    const j11 = -fy / z;
+    const j12 = (fy * camY) / z2;
+    const a = j00 * (j00 * v00 + j02 * v02) + j02 * (j00 * v02 + j02 * v22) + 0.3;
+    const b = j00 * (j11 * v01 + j12 * v02) + j02 * (j11 * v12 + j12 * v22);
+    const c = j11 * (j11 * v11 + j12 * v12) + j12 * (j11 * v12 + j12 * v22) + 0.3;
+    const det = a * c - b * b;
+    if (det <= 1e-8) continue;
+    const mid = 0.5 * (a + c);
+    const disc = Math.sqrt(Math.max(0.1, mid * mid - det));
+    let radius = 3 * Math.sqrt(Math.max(mid + disc, mid - disc));
+    if (radius > 512) radius = 512;
+    const o = visible * 8;
+    proj[o] = width * 0.5 + fx * camX / z;
+    proj[o + 1] = height * 0.5 - fy * camY / z;
+    proj[o + 2] = radius;
+    proj[o + 3] = c / det;
+    proj[o + 4] = -b / det;
+    proj[o + 5] = a / det;
+    proj[o + 6] = i;
+    visible++;
+  }
+  return visible;
+}
+
+function setupCpu(splats) {
+  ctx2d = canvas.getContext("2d", { alpha: false });
+  cov = precomputeCovariance(splats);
+  proj = new Float32Array(splats.count * 8);
+  const workerCount = Math.max(1, Math.min(4, navigator.hardwareConcurrency || 2));
+  workers = [];
+  for (let i = 0; i < workerCount; i++) {
+    workers.push(new Worker("./raster-worker.js"));
+  }
+}
+
+function startWorkers(width, height) {
+  const tilesX = Math.ceil(width / TILE);
+  const tilesY = Math.ceil(height / TILE);
+  const tileCount = tilesX * tilesY;
+  for (let w = 0; w < workers.length; w++) {
+    const tileIds = [];
+    for (let t = w; t < tileCount; t += workers.length) tileIds.push(t);
+    workers[w].postMessage({
+      type: "init",
+      colors: scene.colors,
+      width,
+      height,
+      tilesX,
+      tileIds,
+    });
+  }
+}
+
+function binTiles(visible, width, height) {
+  const tilesX = Math.ceil(width / TILE);
+  const tilesY = Math.ceil(height / TILE);
+  const tileCount = tilesX * tilesY;
+  const counts = new Uint32Array(tileCount);
+  const lists = new Array(tileCount);
+  for (let t = 0; t < tileCount; t++) lists[t] = [];
+  for (let n = 0; n < visible; n++) {
+    const o = n * 8;
+    const cx = proj[o], cy = proj[o + 1], radius = proj[o + 2];
+    const x0 = Math.max(0, Math.floor((cx - radius) / TILE));
+    const x1 = Math.min(tilesX - 1, Math.floor((cx + radius) / TILE));
+    const y0 = Math.max(0, Math.floor((cy - radius) / TILE));
+    const y1 = Math.min(tilesY - 1, Math.floor((cy + radius) / TILE));
+    for (let ty = y0; ty <= y1; ty++) {
+      for (let tx = x0; tx <= x1; tx++) lists[ty * tilesX + tx].push(n);
+    }
+  }
+  let total = 0;
+  for (let t = 0; t < tileCount; t++) {
+    counts[t] = lists[t].length;
+    total += lists[t].length;
+  }
+  const offsets = new Uint32Array(tileCount + 1);
+  const items = new Uint32Array(total);
+  let cursor = 0;
+  for (let t = 0; t < tileCount; t++) {
+    offsets[t] = cursor;
+    const list = lists[t];
+    for (let i = 0; i < list.length; i++) items[cursor++] = list[i];
+  }
+  offsets[tileCount] = cursor;
+  return { offsets, items };
+}
+
+function drawCpu() {
+  if (cpuBusy) return;
+  cpuBusy = true;
+  const view = viewMatrix();
+  sortByDepth(scene, view, order, depths, true);
+  needsSort = false;
+  const fy = (canvas.height * 0.5) / Math.tan(camera.fov * 0.5);
+  const visible = projectSorted(scene, view, order, fy, fy, canvas.width, canvas.height);
+  const bins = binTiles(visible, canvas.width, canvas.height);
+  if (!cpuImage || cpuImage.width !== canvas.width || cpuImage.height !== canvas.height) {
+    cpuImage = ctx2d.createImageData(canvas.width, canvas.height);
+    startWorkers(canvas.width, canvas.height);
+  }
+  const pending = workers.map((worker) => new Promise((resolve, reject) => {
+    worker.onmessage = (event) => resolve(event.data.tiles);
+    worker.onerror = reject;
+    const projCopy = proj.slice(0, visible * 8);
+    const offsetsCopy = bins.offsets.slice();
+    const itemsCopy = bins.items.slice();
+    worker.postMessage({
+      type: "raster",
+      proj: projCopy,
+      offsets: offsetsCopy,
+      items: itemsCopy,
+    }, [projCopy.buffer, offsetsCopy.buffer, itemsCopy.buffer]);
+  }));
+  Promise.all(pending).then((groups) => {
+    const pixels = cpuImage.data;
+    for (const tiles of groups) {
+      for (const tile of tiles) {
+        for (let y = 0; y < tile.tileH; y++) {
+          const src = y * tile.tileW * 4;
+          const dst = ((tile.yStart + y) * canvas.width + tile.xStart) * 4;
+          pixels.set(tile.rgba.subarray(src, src + tile.tileW * 4), dst);
+        }
+      }
+    }
+    ctx2d.putImageData(cpuImage, 0, 0);
+    cpuBusy = false;
+    dirty = needsSort;
+    window.__lastDrawMs = performance.now() - window.__drawStart;
+  }).catch((err) => {
+    cpuBusy = false;
+    throw err;
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Main loop
 // ---------------------------------------------------------------------------
 
@@ -564,8 +798,21 @@ function frame() {
     lastWidth = canvas.width;
     lastHeight = canvas.height;
     dirty = true;
+    cpuImage = null;
   }
-  if (!packed || !dirty) {
+  if (!scene || !dirty || cpuBusy) {
+    requestAnimationFrame(frame);
+    return;
+  }
+
+  window.__drawStart = performance.now();
+  if (useCpu) {
+    drawCpu();
+    requestAnimationFrame(frame);
+    return;
+  }
+
+  if (!packed) {
     requestAnimationFrame(frame);
     return;
   }
@@ -575,7 +822,7 @@ function frame() {
 
   const view = viewMatrix();
   if (needsSort) {
-    sortByDepth(scene, view, order, depths);
+    sortByDepth(scene, view, order, depths, false);
     uploadOrder(packed.textures.order, packed.texWidth, packed.texHeight, order, packed.count);
     needsSort = false;
   }
@@ -607,6 +854,7 @@ function frame() {
 
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, packed.count);
   dirty = false;
+  window.__lastDrawMs = performance.now() - window.__drawStart;
   requestAnimationFrame(frame);
 }
 
@@ -626,15 +874,20 @@ async function main() {
   );
   camera.distance = extent * 0.9;
 
-  packed = packScene(scene);
   order = new Uint32Array(scene.count);
   depths = new Float32Array(scene.count);
   for (let i = 0; i < scene.count; i++) order[i] = i;
+  if (useCpu) setupCpu(scene);
+  else {
+    setupWebGl();
+    packed = packScene(scene);
+  }
   needsSort = true;
   dirty = true;
   statusEl.textContent = scene.count.toLocaleString() + " Gaussians. Drag to orbit.";
   document.title = "Gaussian splatting demo ready";
   window.__splatReady = true;
+  window.__renderer = useCpu ? "cpu" : rendererInfo.name;
 }
 
 requestAnimationFrame(frame);

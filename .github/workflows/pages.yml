@@ -27,10 +27,11 @@ jobs:
       - name: Assemble static site
         run: |
           mkdir -p _site
-          cp index.html viewer.js CREDITS.md LICENSE _site/
+          cp index.html viewer.js raster-worker.js CREDITS.md LICENSE _site/
           cp -r scenes _site/
           test -f _site/index.html
           test -f _site/viewer.js
+          test -f _site/raster-worker.js
           test -f _site/scenes/knock/scene.splat
 
       - name: Setup Pages
