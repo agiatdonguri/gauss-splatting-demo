@@ -246,7 +246,7 @@ canvas.addEventListener("pointerdown", (e) => {
 canvas.addEventListener("pointerup", () => { dragging = false; });
 canvas.addEventListener("pointermove", (e) => {
   if (!dragging) return;
-  camera.yaw -= (e.clientX - lastX) * 0.005;
+  camera.yaw += (e.clientX - lastX) * 0.005;
   camera.pitch += (e.clientY - lastY) * 0.005;
   camera.pitch = Math.max(-1.4, Math.min(1.4, camera.pitch));
   lastX = e.clientX;
